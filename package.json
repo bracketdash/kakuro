@@ -1,0 +1,11 @@
+{
+  "name": "kakuro",
+  "private": true,
+  "description": "Paint in a Kakuro puzzle and its sums, from 6 × 6 to 12 × 12, and see the digits that solve it, or try a random one.",
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "playset": "^1.1.0"
+  }
+}
