@@ -148,6 +148,7 @@
     if (mode !== "sums") return;
     const i = selected, n = state.size;
     const h = state.white[i] ? {} : headsAt(i);
+    const tooLong = (run) => !!run && run.cells.length > 9; // more squares than there are digits: no sum works
     const fields = [[acrossIn, "across"], [downIn, "down"]];
     for (const [input, dir] of fields) {
       const run = h[dir];
@@ -155,12 +156,13 @@
       const v = run ? state[dir][i] : 0;
       if (document.activeElement !== input) input.value = v ? v : "";
       const [lo, hi] = run ? S.range(run.cells.length) : [0, 0];
-      input.placeholder = run ? `${lo} to ${hi}` : "";
+      input.placeholder = !run ? "" : tooLong(run) ? "Too long" : `${lo} to ${hi}`;
       input.classList.toggle("is-invalid", !!(run && v && (v < lo || v > hi)));
     }
     const where = `row ${Math.floor(i / n) + 1}, column ${(i % n) + 1}`;
-    hint.textContent = h.across || h.down
-      ? `Sums for the black square at ${where}.`
+    hint.textContent = tooLong(h.across) || tooLong(h.down)
+      ? "A run can't be longer than 9 squares. Paint one of them black."
+      : h.across || h.down ? `Sums for the black square at ${where}.`
       : "Tap a black square that starts a run.";
   }
 
