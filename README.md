@@ -10,7 +10,7 @@ Kakuro is a crossword made of sums: each run of white squares, across or down, h
 6. Or tap *Show one number* for just the next one: a number that can be worked out from what's on the board, and how.
 7. Or fill in a random puzzle, one with exactly one answer.
 
-Undo goes back a step, Clear starts the size over, and the puzzle is saved in your browser. Changing size keeps what still fits.
+Undo goes back a step, whether that was Solve, one more number shown or a change to the puzzle, Clear starts the size over, and the puzzle is saved in your browser. Changing size keeps what still fits.
 
 ## How it works
 
