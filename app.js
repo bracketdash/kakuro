@@ -23,18 +23,19 @@
     return { size: n, white, across: new Array(n * n).fill(0), down: new Array(n * n).fill(0) };
   }
 
+  // `shown` holds the digits of the answer shown a step at a time so far (0 for the rest), or null when it's not being shown that way.
   /** A saved puzzle, or a fresh 8 × 8: whatever comes in, a good state comes out. */
   function normalize(s) {
     const n = s && S.SIZES.includes(s.size) ? s.size : 8;
     const N = n * n;
     const list = (x, ok) => Array.isArray(x) && x.length === N && x.every(ok);
-    if (!s || !list(s.white, (v) => v === 0 || v === 1)) return { ...fresh(n), solved: false };
+    if (!s || !list(s.white, (v) => v === 0 || v === 1)) return { ...fresh(n), solved: false, shown: null };
     const sum = (v) => Number.isInteger(v) && v >= 0 && v <= 45;
     const across = list(s.across, sum) ? s.across.slice() : new Array(N).fill(0);
     const down = list(s.down, sum) ? s.down.slice() : new Array(N).fill(0);
     // A white square has no sums.
     s.white.forEach((w, i) => { if (w) { across[i] = 0; down[i] = 0; } });
-    return { size: n, white: s.white.slice(), across, down, solved: !!s.solved };
+    return { size: n, white: s.white.slice(), across, down, solved: !!s.solved, shown: list(s.shown, (v) => Number.isInteger(v) && v >= 0 && v <= 9) ? s.shown.slice() : null };
   }
 
   let state = normalize(null);
@@ -66,7 +67,7 @@
   /** Replace the puzzle, keeping the old one for Undo. Any answer goes. */
   function change(next) {
     history.push(state);
-    state = normalize({ ...next, solved: false });
+    state = normalize({ ...next, solved: false, shown: null });
     if (selected >= state.white.length) selected = 0;
     forget();
     update();
@@ -74,6 +75,7 @@
 
   function forget() {
     answer = null;
+    latest = null;
     pending++;
     show("");
   }
@@ -110,6 +112,7 @@
     const runs = S.runs(n, white, across, down);
     const heads = new Map();
     for (const r of runs) if (r.head >= 0) heads.set(r.head, { ...(heads.get(r.head) || {}), [r.dir]: r });
+    const digits = answer && (state.shown || answer);
     squares.forEach((el, i) => {
       const w = !!white[i], h = heads.get(i) || {};
       const r = Math.floor(i / n) + 1, c = (i % n) + 1;
@@ -117,13 +120,14 @@
       el.classList.toggle("black", !w);
       el.classList.toggle("head", !w && !!(h.across || h.down));
       el.classList.toggle("is-selected", mode === "sums" && i === selected);
+      el.classList.toggle("is-new", i === latest);
       el.classList.toggle("is-error", bad.has(i));
-      el.querySelector(".digit").textContent = w && answer ? answer[i] : "";
+      el.querySelector(".digit").textContent = (w && digits && digits[i]) || "";
       el.querySelector(".ac").textContent = !w && h.across && across[i] ? across[i] : "";
       el.querySelector(".dn").textContent = !w && h.down && down[i] ? down[i] : "";
       el.tabIndex = i === selected ? 0 : -1;
       let what;
-      if (w) what = answer ? `white, ${answer[i]}` : "white";
+      if (w) what = digits && digits[i] ? `white, ${digits[i]}` : "white";
       else {
         const parts = [];
         if (h.across) parts.push(`across ${across[i] || "no sum yet"}`);
@@ -136,6 +140,7 @@
     drawSums();
     const any = white.some(Boolean);
     $("solve").disabled = !any;
+    $("step").disabled = $("solve").disabled || (!!answer && !state.shown); // all of it is up already
     $("undo").disabled = !history.canUndo();
     const f = fresh(n);
     $("clear").disabled = f.white.every((v, i) => v === white[i]) && !across.some(Boolean) && !down.some(Boolean);
@@ -175,11 +180,39 @@
     bar.className = "ps-status-bar" + (how ? " " + how : "");
     note.hidden = !words;
     note.textContent = words || "";
-    said.textContent = how === "is-done" ? `Solved. ${words || ""}`.trim() : how === "is-error" ? words || "No answer fits these sums." : "";
+    said.textContent = how === "is-done" ? `Solved. ${words || ""}`.trim() : how === "is-error" ? words || "No answer fits these sums." : words || "";
   }
 
-  function solve() {
+  let several = false; // whether the answer found is one of several
+  let latest = null;   // what the last step showed, to point it out
+
+  /** Show the next step of the answer and how it's known, or after a reload, just the steps shown before. */
+  function takeStep(resume) {
+    const n = state.size;
+    state.shown = state.shown || new Array(state.size * state.size).fill(0);
+    latest = null;
+    let words = "";
+    const s = resume ? null : S.next(n, state.white, state.across, state.down, state.shown, answer);
+    if (s) {
+      state.shown[s.i] = s.v;
+      latest = s.i;
+      words = `Row ${Math.floor(s.i / n) + 1}, column ${(s.i % n) + 1} is ${s.v}. ${s.why || "This one is harder to see."}`;
+      if (several) words += " (This puzzle has more than one answer. These steps lead to one of them.)";
+    }
+    if (state.shown.every((v, i) => v || !state.white[i])) {
+      state.shown = null;
+      state.solved = true;
+      show("is-done", words);
+    } else show("", words);
+    update();
+  }
+
+  /** Find the answer and show it all, or with `step`, only its next step ("resume" shows the steps shown before). */
+  function solve(step = false) {
     if (!state.white.some(Boolean)) return;
+    if (step && answer && state.shown) { takeStep(); return; }
+    if (!step) state.shown = null;
+    latest = null;
     const mine = ++pending;
     show("is-busy");
     setTimeout(() => {
@@ -196,6 +229,12 @@
           : "This puzzle has more than one answer. Here's one.");
       } else if (found.gaveUp) show("is-done", "Here's one answer. It ran out of time to check for a second.");
       else show("is-done");
+      if (step && answer) {
+        several = found.length > 1;
+        state.solved = false;
+        takeStep(step === "resume");
+        return;
+      }
       update();
     }, 30);
   }
@@ -239,7 +278,8 @@
     update();
   });
 
-  $("solve").addEventListener("click", solve);
+  $("solve").addEventListener("click", () => solve());
+  $("step").addEventListener("click", () => solve(true));
 
   sizesEl.addEventListener("click", (e) => {
     const b = e.target.closest("[data-size]");
@@ -258,7 +298,7 @@
 
   $("undo").addEventListener("click", () => {
     if (!history.canUndo()) return;
-    state = normalize({ ...history.undo(), solved: false });
+    state = normalize({ ...history.undo(), solved: false, shown: null });
     if (selected >= state.white.length) selected = 0;
     forget();
     update();
@@ -288,4 +328,5 @@
   load();
   draw();
   if (state.solved) solve();
+  else if (state.shown) solve("resume");
 })();

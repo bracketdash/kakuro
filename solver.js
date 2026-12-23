@@ -266,6 +266,43 @@
   }
 
   /**
+   * The next digit to show someone solving a step at a time: { i, v, why }, or
+   * null if the board is full. `known` has the digits on the board (0 for
+   * blank) and `answer` the filled board. It picks a square its runs settle from
+   * there, the soonest found first, and `why` says how. If there's none, it's
+   * the square with the fewest digits left, and `why` is empty.
+   */
+  function next(n, white, across, down, known, answer) {
+    const list = runs(n, white, across, down).filter((r) => r.cells.length <= 9);
+    const d = white.map((w, i) => (!w ? 0 : known[i] ? 1 << known[i] : ALL));
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const { cells, sum, dir } of list) {
+        const used = cells.reduce((m, i) => m | (known[i] ? 1 << known[i] : 0), 0);
+        const any = cells.reduce((m, i) => m | d[i], 0);
+        // The digit sets that make the sum, hold the digits here, and fit what the squares can be.
+        const sets = sum && sum <= 45 ? COMBOS[cells.length][sum].filter((m) => (m & used) === used && (m & any) === m && cells.every((i) => d[i] & m)) : [];
+        const allowed = sets.length ? sets.reduce((a, m) => a | m, 0) : ALL;
+        for (const i of cells) {
+          if (known[i]) continue;
+          const m = d[i] & allowed & ~used;
+          if (m !== d[i]) { d[i] = m; changed = true; }
+          if (bitCount(m) === 1) return { i, v: low(m), why: "Nothing else fits there." };
+        }
+        // A digit every set needs, with one place left in the run.
+        const must = sets.length ? sets.reduce((a, m) => a & m, ALL) & ~used : 0;
+        for (let m = must; m; m &= m - 1) {
+          const places = cells.filter((i) => !known[i] && d[i] & m & -m);
+          if (places.length === 1) return { i: places[0], v: low(m), why: `The ${sum} ${dir} needs ${low(m) === 8 ? "an" : "a"} ${low(m)}, and there's nowhere else for it.` };
+        }
+      }
+    }
+    let best = -1;
+    d.forEach((m, i) => { if (white[i] && !known[i] && (best < 0 || bitCount(m) < bitCount(d[best]))) best = i; });
+    return best < 0 ? null : { i: best, v: answer[best], why: "" };
+  }
+
+  /**
    * Read a puzzle written as squares separated by spaces, row by row: "." for
    * white, "#" for black, or "down\across" for black with sums (either may be
    * left out: "16\", "\24").
@@ -287,7 +324,7 @@
     return p.white.map((w, i) => (w ? "." : p.down[i] || p.across[i] ? `${p.down[i] || ""}\\${p.across[i] || ""}` : "#")).join(" ");
   }
 
-  const api = { SIZES, COMBOS, range, runs, clashes, check, solveAll, solve, parse, write };
+  const api = { SIZES, COMBOS, range, runs, clashes, check, solveAll, solve, next, parse, write };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.KakuroSolver = api;
 })(typeof window !== "undefined" ? window : this);
