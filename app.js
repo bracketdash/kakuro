@@ -40,6 +40,8 @@
 
   let state = normalize(null);
   let history = Playset.store.history(HISTORY_LIMIT);
+  let again = false;   // Auto goes on to another puzzle
+  let noteHeight = 0;   // the most the words have needed while Auto works
   let mode = "paint";
   let selected = 0;
   let answer = null;
@@ -49,12 +51,13 @@
     const saved = Playset.store.read(STORAGE_KEY);
     if (!saved || typeof saved !== "object") return;
     state = normalize(saved.state);
+    again = saved.again === true;
     history = Playset.store.history(HISTORY_LIMIT, saved.history, normalize);
     if (saved.mode === "sums") mode = "sums";
   }
 
   function save() {
-    Playset.store.write(STORAGE_KEY, { state, mode, history: history.list }, { shrink: () => history.halve() });
+    Playset.store.write(STORAGE_KEY, { state, again, mode, history: history.list }, { shrink: () => history.halve() });
   }
 
   /** The runs that start at black square i: { across, down }, each a run or null. */
@@ -66,6 +69,12 @@
 
   /** Replace the puzzle, keeping the old one for Undo. Any answer goes. */
   function change(next) {
+    auto.stop();
+    replace(next);
+  }
+
+  /** The same, for Auto's own new puzzles. */
+  function replace(next) {
     history.push(state);
     state = normalize({ ...next, solved: false, shown: null });
     if (selected >= state.white.length) selected = 0;
@@ -178,9 +187,12 @@
 
   function show(how, words) {
     bar.className = "ps-status-bar" + (how ? " " + how : "");
-    note.hidden = !words;
+    note.hidden = !words && !auto.on; // (it keeps its place while Auto works, so the buttons below stay put)
     note.textContent = words || "";
-    said.textContent = how === "is-done" ? `Solved. ${words || ""}`.trim() : how === "is-error" ? words || "No answer fits these sums." : words || "";
+    note.style.minHeight = "";
+    if (auto.on) note.style.minHeight = `${(noteHeight = Math.max(noteHeight, note.offsetHeight))}px`;
+    else noteHeight = 0;
+    said.textContent = auto.on && !how ? "" : how === "is-done" ? `Solved. ${words || ""}`.trim() : how === "is-error" ? words || "No answer fits these sums." : words || "";
   }
 
   let several = false; // whether the answer found is one of several
@@ -248,6 +260,36 @@
     }, 30);
   }
 
+  /* ---------- playing by itself ---------- */
+
+  const auto = Playset.autoplay($("auto"), {
+    rate: () => window.AnimationSpeed?.rate() ?? 1,
+    step() {
+      if (bar.classList.contains("is-busy")) return 60;
+      if (bar.classList.contains("is-error")) return undefined; // the words say what's wrong
+      if (answer && !state.shown) return undefined;
+      solve(true);
+      if (bar.classList.contains("is-busy")) return 60;
+      return state.solved ? undefined : 420;
+    },
+    again: () => again && state.solved,
+    restart: random,
+    pause: 3000,
+    onChange(on) {
+      // With nothing to solve, or with it solved already, start on a new one.
+      if (on && (![...state.across, ...state.down].some(Boolean) || (answer && !state.shown))) random();
+      if (!on) update();
+    },
+  });
+
+  /** Change to another puzzle; Auto, if it's on, carries on with it. */
+  function renew(change) {
+    const on = auto.on;
+    auto.stop();
+    change();
+    if (on) auto.start();
+  }
+
   /* ---------- events ---------- */
 
   boardEl.addEventListener("click", (e) => {
@@ -287,13 +329,14 @@
     update();
   });
 
-  $("solve").addEventListener("click", () => solve());
-  $("step").addEventListener("click", () => solve(true));
+  $("solve").addEventListener("click", () => { auto.stop(); solve(); });
+  $("step").addEventListener("click", () => { auto.stop(); solve(true); });
 
   sizesEl.addEventListener("click", (e) => {
     const b = e.target.closest("[data-size]");
     const n = b && +b.dataset.size;
     if (!n || n === state.size) return;
+    const on = auto.on;
     // What fits on the new board stays; new rows and columns start white.
     const old = state.size, next = fresh(n);
     for (let r = 0; r < Math.min(n, old); r++) for (let c = 0; c < Math.min(n, old); c++) {
@@ -303,6 +346,7 @@
       next.down[z] = state.down[a];
     }
     change(next);
+    if (on) { random(); auto.start(); }
   });
 
   /** Is this the same puzzle, whatever is shown of its answer? */
@@ -316,6 +360,7 @@
 
   $("undo").addEventListener("click", () => {
     if (!history.canUndo()) return;
+    auto.stop();
     const was = state;
     state = normalize(history.undo());
     if (selected >= state.white.length) selected = 0;
@@ -332,12 +377,14 @@
   $("clear").addEventListener("click", () => change(fresh(state.size)));
 
   let lastPuzzle = null;
-  $("random").addEventListener("click", () => {
+  function random() {
     const text = Playset.random.another(KakuroPuzzles[state.size], lastPuzzle);
     lastPuzzle = text;
     mode = "sums";
-    change(S.parse(text));
-  });
+    replace(S.parse(text));
+  }
+  $("random").addEventListener("click", () => renew(random));
+  $("again").addEventListener("change", (e) => { again = e.target.checked; save(); });
 
   document.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input")) return;
@@ -351,6 +398,7 @@
   });
 
   load();
+  $("again").checked = again;
   draw();
   showAgain();
 })();
