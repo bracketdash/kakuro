@@ -1,7 +1,7 @@
 {
   "name": "kakuro",
   "private": true,
-  "description": "Paint in a Kakuro puzzle and its sums, from 6 × 6 to 12 × 12, and see the digits that solve it, or try a random one.",
+  "description": "Play Kakuro, from 6 × 6 to 12 × 12, with or without hints, or put in a puzzle to see its answer.",
   "scripts": {
     "test": "node --test",
     "stamp": "node tools/stamp.js"

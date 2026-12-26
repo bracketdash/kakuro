@@ -1,4 +1,4 @@
-// Kakuro Solver checks. Run with: npm test, or node tests/solver.test.js
+// Kakuro checks. Run with: npm test, or node tests/solver.test.js
 // The solver is checked against a plain search written here from scratch: try
 // digits square by square, keeping only the ones that differ from the rest of
 // their runs and don't overshoot a sum, and count every answer.
